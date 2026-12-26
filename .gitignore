@@ -1,1 +1,4 @@
 fabric-setup
+node_modules/
+.env
+*.log

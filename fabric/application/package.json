@@ -1,0 +1,19 @@
+{
+  "name": "university-diploma-application",
+  "version": "1.0.0",
+  "description": "Node.js client application for university diploma credentials on Hyperledger Fabric",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node --env-file=.env src/cli.js",
+    "cli": "node --env-file=.env src/cli.js",
+    "help": "node --env-file=.env src/cli.js help"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.14.7",
+    "@hyperledger/fabric-gateway": "^1.13.0"
+  }
+}
