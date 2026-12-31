@@ -1,0 +1,211 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=19mm,top=17mm,bottom=19mm]{geometry}
+\usepackage{graphicx,booktabs,tabularx,xcolor}
+\definecolor{navy}{HTML}{152E43}
+\definecolor{teal}{HTML}{006F6B}
+\definecolor{mist}{HTML}{E8F4F1}
+\usepackage[colorlinks=true,urlcolor=teal,linkcolor=teal,pdftitle={University Diplomas on Hedera | B2 contribution report}]{hyperref}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\emergencystretch}{2em}
+\renewcommand{\arraystretch}{1.25}
+\pagestyle{empty}
+\newcommand{\head}[2]{%
+\pdfbookmark[1]{#2}{section.\thepage}%
+{\sffamily\bfseries\small\color{teal}B2\quad /\quad HEDERA TESTNET\hfill #1\quad /\quad \thepage\ of 10}\par
+{\color{teal}\hrule height 1pt}\vspace{4mm}
+{\sffamily\bfseries\color{navy}\LARGE #2}\par\smallskip}
+\newcommand{\sub}[1]{\par\medskip{\large\sffamily\bfseries\color{navy}#1}\par}
+\newcommand{\note}[1]{\par\medskip\begingroup\setlength{\fboxsep}{8pt}\colorbox{mist}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\small\color{navy}#1}}\par\endgroup}
+\newcommand{\fig}[4]{\par\smallskip\noindent\makebox[\linewidth][c]{\includegraphics[width=\linewidth,height=#1mm,keepaspectratio]{images/#2.jpg}}\par\nopagebreak{\small\sffamily\textcolor{teal}{\textbf{#3}}\quad #4\par}}
+\newcommand{\tx}[2]{\href{https://hashscan.io/testnet/transaction/#1}{#2}}
+
+\newcommand{\pair}[4]{\par\medskip\begin{minipage}[t]{.485\linewidth}\fig{43}{#1}{#2}{}\end{minipage}\hfill\begin{minipage}[t]{.485\linewidth}\fig{43}{#3}{#4}{}\end{minipage}\par}
+\begin{document}
+\head{I\quad CONTRIBUTION}{University diplomas on Hedera}
+{\large\sffamily Track B: Tokenization\quad /\quad Team B2\quad /\quad R2: Hedera operator}\par
+
+\sub{What my part contributes}
+I built the Hedera side of a university diploma system. It represents each diploma as a unique digital token. A student can hold that token and show who owns it, but cannot give it to another person while the university's transfer restriction is in effect.
+
+The central question is whether a student can \textbf{own a diploma without being able to transfer it}. The prototype separates those two permissions. It records ownership on Hedera and uses a university-controlled freeze to restrict transfers.
+
+\sub{What the assignment requires}
+{\small\begin{tabularx}{\linewidth}{@{}p{.29\linewidth}X@{}}\toprule
+Responsibility & What it means for Team B2 \\ \midrule
+Hedera operator (R2) & Represent diplomas with the native Hedera Token Service on Testnet. Provide SDK scripts, public identifiers, transaction evidence and network reads. \\
+Track B observation & Show two rejections: a transfer by a non-owner and a transfer to an unassociated recipient. The team compares the errors on both ledgers. This report covers the Hedera results. \\
+Diploma rules & Give each diploma its own serial. The university controls issuance, prevents onward transfers and can revoke an issued diploma. \\
+Team integration & A committed Fabric revocation must correspond to a Hedera wipe. The separate link records a Fabric transaction ID and record digest on Hedera Consensus Service. \\ \bottomrule
+\end{tabularx}}
+
+\sub{Where my implementation ends}
+The university is the issuer. The student is the holder. An employer or ministry can compare the public token record with the credential reference. The public record alone does not confirm the degree, the student's real identity or the current validity of a document. Those checks depend on the university's records and the team's integration.
+
+\note{\textbf{Result in brief.} The demonstration confirmed issuance, restricted ownership, the two required rejections and a treasury burn. The direct wipe failed. Its atomic replacement was tested offline, but a successful Testnet revocation has not been recorded.}
+
+{\small\textit{Assignment reference: Fabric + Hedera Mini-Project, Student Guide, pp. 2, 4, 7--8. Part I explains the contribution; Part II presents the evidence.}}
+
+\clearpage
+\head{I\quad TERMINOLOGY}{Key terms in the diploma system}
+\sub{The network and its records}
+\textbf{Hedera Testnet} is a public network for experiments. Its test currency, \textbf{HBAR}, pays transaction fees. A student's HBAR balance and the number of diplomas the student holds are separate values.
+
+\textbf{Hashgraph} is the mechanism Hedera uses to agree on the order of events. Nodes share events and their history (\emph{gossip about gossip}). From that history they can infer votes (\emph{virtual voting}). A \textbf{consensus timestamp} is the time the network assigns to a transaction, not the time shown by the student's computer.
+
+\textbf{Hedera Token Service (HTS)} is the native service that creates and manages the tokens. \textbf{Hedera Consensus Service (HCS)} orders and timestamps messages. The team's cross-ledger link uses the latter concept; an HCS message alone does not issue or revoke an NFT.
+
+\sub{What identifies a diploma?}
+\textbf{NFT} means non-fungible token: a distinct item, rather than an interchangeable unit of currency. In the University Diplomas collection (UDIP), three identifiers have different jobs.
+
+\begin{tabularx}{\linewidth}{@{}llX@{}}\toprule
+Term & Example & Meaning \\ \midrule
+Token ID & \texttt{0.0.12111353} & Identifies the UDIP collection. \\
+Serial number & \texttt{1} & Identifies one NFT within UDIP. \\
+Metadata & \texttt{DIPLOMA-001} & A synthetic credential reference stored on the NFT. \\ \bottomrule
+\end{tabularx}
+
+\note{\textbf{The NFT identity is the pair} \texttt{0.0.12111353/1}. The university chose the reference; Hedera assigned the serial. Serial 3, for example, represents \texttt{DIPLOMA-902}, not \texttt{DIPLOMA-003}.}
+
+\sub{How a result is observed}
+An \textbf{account} is a network identity authorized by a signing key. A \textbf{transaction} requests a state change. Its \textbf{receipt} reports success or a rejection code. A \textbf{Mirror Node} provides a readable copy of network records. \textbf{HashScan} is the explorer used to view those records, fees and timestamps. The receipt describes an event; a later Mirror Node query describes the state at the time of the query.
+
+\clearpage
+\head{I\quad DESIGN}{Ownership and university authority}
+\sub{Who holds what?}
+The university's account is the \textbf{treasury}, the first holder of newly created NFTs. A student needs an \textbf{association}, a relationship between an account and UDIP, to receive a diploma in this demonstration. Automatic association is disabled on the test accounts.
+
+\begin{tabularx}{\linewidth}{@{}llX@{}}\toprule
+Role & Account & Purpose \\ \midrule
+University & \texttt{0.0.12034361} & Issues diplomas and controls the token keys. \\
+Student A & \texttt{0.0.12111908} & Holds the issued diplomas. \\
+Student B & \texttt{0.0.12111910} & Tests ownership and mint authorization. \\
+Student C & \texttt{0.0.12111911} & Remains unassociated for the recipient test. \\ \bottomrule
+\end{tabularx}
+
+\sub{How a diploma changes hands}
+\textbf{Minting} creates a new serial in the treasury. \textbf{Delivery} moves the same serial to the student. The number of existing NFTs, called the \textbf{total supply}, increases at minting but stays unchanged on delivery.
+
+\note{\textbf{Atomic delivery}\quad Unfreeze A $\longrightarrow$ Transfer the serial $\longrightarrow$ Refreeze A.\\[4pt]
+An atomic batch commits these changes together or rolls them back together. A separate final freeze could otherwise fail after a successful transfer.}
+
+\sub{Three permissions, three different effects}
+\textbf{Supply key.} Authorizes minting and burning. A \textbf{burn} destroys a treasury-held NFT, such as an unissued diploma created by mistake.
+
+\textbf{Freeze key.} Restricts sending and receiving without removing ownership. The freeze applies to the student's whole UDIP collection, not just one serial. It is reversible by the issuer and is not itself a statement that a diploma is academically suspended.
+
+\textbf{Wipe key.} Authorizes removing a specified NFT from a student's account. A \textbf{wipe} destroys that serial and reduces supply. Other serials held by the same student should remain intact.
+
+\note{\textbf{Design limit.} One university key fills all three roles in this prototype. Non-transferability is an issuer-controlled restriction, not an immutable property of the NFT.}
+
+\clearpage
+\head{I\quad IMPLEMENTATION}{What each file does}
+The application uses Node.js and the Hiero JavaScript SDK. The SDK is the library that builds and signs Hedera transactions. The command-line interface (CLI) selects a service; each service handles one part of the diploma lifecycle.
+
+\note{\textbf{A delivery request travels through three files.} \texttt{cli.js} identifies the diploma. \texttt{diplomaService.js} asks \texttt{mirrorService.js} for ownership and freeze status. If the checks pass, the diploma service submits the signed batch and records its transaction ID.}
+
+{\small\begin{tabularx}{\linewidth}{@{}lX@{}}\toprule
+Application file in \texttt{src/} & Responsibility \\ \midrule
+\texttt{cli.js} & Routes requests, checks arguments and selects the Testnet operator for writes. \\
+\texttt{checkConnection.js} & Reads the university account balance independently of the issuance logic. \\
+\texttt{tokenService.js} & Defines the NFT collection, treasury, zero starting supply, keys and default freeze policy. \\
+\texttt{accountService.js} & Creates student accounts and associates A and B. The students sign the associations; the university pays. \\
+\texttt{diplomaService.js} & Mints, stores the returned serial and builds the delivery batch. Local markers guard against repeated submissions. \\
+\texttt{mirrorService.js} & Reads the NFT and student relationship, compares metadata and retries transient read failures. \\
+\texttt{phase3.js} & Uses the same network reads to test forbidden operations, burn a test NFT and build the replacement wipe. \\ \bottomrule
+\end{tabularx}}
+
+\sub{Tests and supporting files}
+{\small\begin{tabularx}{\linewidth}{@{}lX@{}}\toprule
+Offline test in \texttt{test/} & What it checks \\ \midrule
+\texttt{tokenService.test.js} & Collection type, supply, keys and default freeze. \\
+\texttt{accountService.test.js} & Account creation, A/B association and exclusion of C. \\
+\texttt{diplomaService.test.js} & Mint safeguards, delivery order and Mirror Node errors. \\
+\texttt{phase3.test.js} & Expected rejection codes, protection of serial 1 and atomic wipe construction. \\ \bottomrule
+\end{tabularx}}
+
+{\small \texttt{package.json} defines scripts and dependencies; \texttt{package-lock.json} fixes their versions. \texttt{.env.example} names the settings. The private \texttt{.env} holds local signing keys, IDs and transaction markers. \texttt{README.md} describes the project and \texttt{PHASE3.md} documents the security experiments.}
+
+\clearpage
+\head{II\quad EVIDENCE}{The university created the collection}
+The first record establishes where the diplomas belong. The application reported a successful creation. HashScan independently displayed the same token ID and treasury. These captures predate minting, so a zero supply is the expected result.
+
+\fig{99}{setup}{01 / Testnet connection and creation}{The balance is a Testnet reading. The middle block is an early offline test. The live receipt at the bottom identifies the newly created collection as \texttt{0.0.12111353}.}
+
+\fig{70}{collection}{02 / Collection at creation}{HashScan identifies the university treasury as \texttt{0.0.12034361}. Both initial and total supply were zero, and the default freeze policy was already active.}
+
+\note{\textbf{Evidence boundary.} A successful collection creation proves the token exists. It does not mean a diploma has been minted or assigned to a student.}
+
+\clearpage
+\head{II\quad EVIDENCE}{The receipt and the university's permissions}
+The \tx{0.0.12034361@1798725845.429629548}{collection creation transaction} separates three facts: which account paid, what the network recorded and which public key controls later operations.
+
+\fig{71}{create}{03 / Transaction summary}{The network recorded a successful token creation. The payer was the university. The consensus time belongs to this transaction, not to a later diploma issue.}
+
+\fig{30}{create-fee}{04 / Creation fee}{The transfer went to the fee collection account. No student received an NFT as a result of this HBAR movement.}
+
+\fig{51}{token-keys}{05 / Public token keys}{The freeze, supply and wipe fields contain the same university public key. The absence of an admin key does not remove these specific permissions.}
+
+\note{\textbf{Interpretation.} The university can manage supply and restrict transfers. The student does not acquire those permissions by receiving a diploma.}
+
+\clearpage
+\head{II\quad EVIDENCE}{Student accounts and associations}
+Three accounts were created. Only A and B were associated with UDIP. That distinction made it possible to separate a failure caused by ownership from a failure caused by a missing association.
+
+\fig{107}{students}{06 / Account creation and association}{The upper block shows test fixtures, not real accounts. The lower block contains the three Testnet account IDs and the two successful association transactions.}
+
+\fig{52}{account-a}{07 / Student A}{The account screen shows no automatic association. A's zero HBAR balance at creation is compatible with receiving an NFT later because the university paid the association fee.}
+
+\sub{What the records establish}
+Student A's \tx{0.0.12034361@1798729471.462750906}{association} made the account eligible to hold UDIP subject to the freeze policy. Student B's \tx{0.0.12034361@1798729473.564489668}{association} allowed an ownership test under the same token. Later Mirror Node reads confirmed that C remained unassociated with zero automatic slots.
+
+\clearpage
+\head{II\quad EVIDENCE}{The first diploma entered the treasury}
+The \tx{0.0.12034361@1798730621.659189567}{mint transaction} created serial 1, carrying the reference \texttt{DIPLOMA-001}. It did not transfer the diploma to A. The two events can be distinguished by their receipts and their effect on supply.
+
+\fig{62}{mint}{08 / Mint confirmation}{HashScan shows a successful token mint for UDIP. The university paid the fee. This is a different transaction from the token creation on page 6.}
+
+\fig{36}{mint-transfer}{09 / Where serial 1 went}{The HBAR row describes the fee. The NFT row records serial 1 moving from mint to the university treasury.}
+
+\fig{58}{collection-b}{10 / Supply change}{Initial supply stayed at zero while total supply rose to one. This was the first issued serial in the collection, still held by the university.}
+
+\note{\textbf{Mirror Node evidence.} The saved response listed owner \texttt{0.0.12034361}, serial 1 and \texttt{deleted: false}. Its Base64 metadata, \texttt{RElQTE9NQS0wMDE=}, represents \texttt{DIPLOMA-001}. Encoding does not make the reference private.}
+
+\clearpage
+\head{II\quad EVIDENCE}{Ownership changed; the restriction remained}
+The before and after records refer to the same token and serial. The balance shown by the application is A's total UDIP balance, even when the university owns the particular NFT being inspected.
+
+\fig{86}{before}{11 / Before delivery}{The live inspection at the bottom identifies the treasury as owner. Student A held zero UDIP NFTs. The earlier serial 17 belongs only to a simulated test.}
+
+\fig{23}{delivery}{12 / Delivery}{The \tx{0.0.12034361@1798732973.540202863}{atomic batch} transferred serial 1 to A and restored the freeze.}
+
+\fig{42}{inspect}{13 / After delivery}{The owner changed to \texttt{0.0.12111908}. A held one NFT and was frozen. Later experiments added another NFT; this screenshot records the original delivery only.}
+
+\note{\textbf{Finding.} The student received ownership, not unrestricted transfer rights. The subsequent frozen-holder test on page 10 confirmed that the network rejected an attempted onward transfer.}
+
+\clearpage
+\head{II\quad EVIDENCE}{Security results and revocation status}
+{\small The first two observations satisfy the Hedera side of Track B. The linked Testnet receipts are the evidence for these outcomes. The screenshots below are alternate views of the earlier mint and collection, not additional security transactions.}
+
+{\small\begin{tabularx}{\linewidth}{@{}lX@{}}\toprule
+Testnet receipt & Observed result \\ \midrule
+\tx{0.0.12111910@1798735361.871902108}{Non-owner} & B was temporarily unfrozen but did not own serial 2.\\
+& \texttt{SENDER\_DOES\_NOT\_OWN\_NFT\_SERIAL\_NO} \\
+\tx{0.0.12034361@1798735443.554899113}{Unassociated recipient} & C could not receive serial 2.\\
+& \texttt{TOKEN\_NOT\_ASSOCIATED\_TO\_ACCOUNT} \\
+\tx{0.0.12034361@1798735481.837623409}{Frozen holder} & A owned serial 3 but could not send it.\\
+& \texttt{ACCOUNT\_FROZEN\_FOR\_TOKEN} \\
+\tx{0.0.12111910@1798735501.280055058}{Unauthorized mint} & B signed without the supply key: \texttt{INVALID\_SIGNATURE}. \\
+\tx{0.0.12034361@1798735541.278277407}{Burn of serial 2} & \texttt{SUCCESS}. Supply fell from three to two. \\
+\tx{0.0.12034361@1798735578.223095639}{Direct wipe of serial 3} & \texttt{ACCOUNT\_FROZEN\_FOR\_TOKEN}. Supply stayed at two. \\ \bottomrule
+\end{tabularx}}
+
+\note{\textbf{Open result.} The replacement batch combines unfreeze, wipe of serial 3 and refreeze. The nine offline tests include a check of this batch, not a live wipe receipt. At the last recorded check, Student A still held serials 1 and 3.}
+
+\begingroup\footnotesize\setlength{\parskip}{1pt}
+\renewcommand{\pair}[4]{\par\smallskip\begin{minipage}[t]{.485\linewidth}\centering\includegraphics[width=\linewidth,height=22mm,keepaspectratio]{images/#1.jpg}\par\textbf{#2}\end{minipage}\hfill\begin{minipage}[t]{.485\linewidth}\centering\includegraphics[width=\linewidth,height=22mm,keepaspectratio]{images/#3.jpg}\par\textbf{#4}\end{minipage}\par}
+\pair{mint-b}{14 / Mint summary}{mint-transfer-b}{15 / Treasury allocation}
+\pair{collection-c}{16 / UDIP collection}{keys-b}{17 / Public roles}
+\pair{collection-d}{18 / Supply after mint}{keys-c}{19 / Supply and freeze keys}
+\par\smallskip\begin{minipage}{.48\linewidth}\centering\includegraphics[width=\linewidth,height=19mm,keepaspectratio]{images/keys-d.jpg}\par\textbf{20 / Wipe key}\end{minipage}\hfill\begin{minipage}{.48\linewidth}\textit{Evidence sources:} 20 screenshots and the Mirror Node export supplied in HederaScreenshots, plus the project's recorded Testnet receipts.\end{minipage}\endgroup
+\end{document}
