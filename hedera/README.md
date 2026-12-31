@@ -3,6 +3,7 @@
 The B2 prototype uses Hedera Token Service (HTS) to represent each synthetic diploma as an NFT. The university controls minting, freezing and revocation. This folder runs independently of Fabric; it does not publish HCS anchors or automatically react to Fabric revocations.
 
 - [Illustrated PDF](docs/hedera-guide.pdf) · [Editable LaTeX](docs/hedera-guide.tex)
+- [Four-minute team presentation and rehearsal checklist](TEAM-DEMO.md)
 - [Phase 3 lab: negative tests, burn and wipe](PHASE3.md)
 - [Deployed UDIP collection](https://hashscan.io/testnet/token/0.0.12111353) · [Delivery of serial 1](https://hashscan.io/testnet/transaction/0.0.12034361@1798732973.540202863)
 
@@ -60,7 +61,8 @@ npm.cmd start -- inspect DIPLOMA-001
 
 - `DIPLOMA-001` (`0.0.12111353/1`) is the original demo NFT. It was delivered to Student A and verified frozen.
 - The non-owner, unassociated recipient, frozen transfer and unauthorized mint experiments returned their expected rejections. `DIPLOMA-901` (serial 2) was burned.
-- The [direct wipe of serial 3](https://hashscan.io/testnet/transaction/0.0.12034361@1798735578.223095639) was rejected with `ACCOUNT_FROZEN_FOR_TOKEN`. The atomic replacement is implemented and tested offline; its live receipt is pending in this handoff. Coordinate with the integrator before using `DIPLOMA-902` for linked revocation. See [Phase 3](PHASE3.md).
+- The [direct wipe of serial 3](https://hashscan.io/testnet/transaction/0.0.12034361@1798735578.223095639) failed with `ACCOUNT_FROZEN_FOR_TOKEN`. The [atomic retry](https://hashscan.io/testnet/transaction/0.0.12034361@1798744487.868013011) succeeded: unfreeze A, wipe `DIPLOMA-902` (serial 3), refreeze A. Supply and A's balance both fell from 2 to 1. Serial 1 remained with frozen A.
+- **Shared demo: read only.** Serial 2 was burned and serial 3 was wiped. Do not replay these writes. This verifies HTS revocation, not automatic Fabric synchronization. A new linked revocation requires a separate disposable credential and a matching Fabric commit.
 
 **Recovery:** Run writes sequentially in one terminal. Local markers are not a network-wide duplicate guard. After an uncertain result, check the saved transaction in HashScan before retrying. Never manually unfreeze Student A to get around a failed wipe.
 

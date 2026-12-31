@@ -42,7 +42,7 @@ Team integration & A committed Fabric revocation must correspond to a Hedera wip
 \sub{Where my implementation ends}
 The university is the issuer. The student is the holder. An employer or ministry can compare the public token record with the credential reference. The public record alone does not confirm the degree, the student's real identity or the current validity of a document. Those checks depend on the university's records and the team's integration.
 
-\note{\textbf{Result in brief.} The demonstration confirmed issuance, restricted ownership, the two required rejections and a treasury burn. The direct wipe failed. Its atomic replacement was tested offline, but a successful Testnet revocation has not been recorded.}
+\note{\textbf{Result in brief.} The demonstration confirmed issuance, restricted ownership, the two required rejections and a treasury burn. After a direct wipe failed, the university revoked serial 3 in an atomic batch. Student A kept serial 1 and remained frozen.}
 
 {\small\textit{Assignment reference: Fabric + Hedera Mini-Project, Student Guide, pp. 2, 4, 7--8. Part I explains the contribution; Part II presents the evidence.}}
 
@@ -200,7 +200,7 @@ Testnet receipt & Observed result \\ \midrule
 \tx{0.0.12034361@1798735578.223095639}{Direct wipe of serial 3} & \texttt{ACCOUNT\_FROZEN\_FOR\_TOKEN}. Supply stayed at two. \\ \bottomrule
 \end{tabularx}}
 
-\note{\textbf{Open result.} The replacement batch combines unfreeze, wipe of serial 3 and refreeze. The nine offline tests include a check of this batch, not a live wipe receipt. At the last recorded check, Student A still held serials 1 and 3.}
+\note{\textbf{Verified Testnet revocation.} The \tx{0.0.12034361@1798744487.868013011}{atomic batch} unfroze A, wiped serial 3 and refroze A. Supply and A's balance fell from two to one. Serial 1 survived. This confirms the Hedera operation, not automatic Fabric synchronization.}
 
 \begingroup\footnotesize\setlength{\parskip}{1pt}
 \renewcommand{\pair}[4]{\par\smallskip\begin{minipage}[t]{.485\linewidth}\centering\includegraphics[width=\linewidth,height=22mm,keepaspectratio]{images/#1.jpg}\par\textbf{#2}\end{minipage}\hfill\begin{minipage}[t]{.485\linewidth}\centering\includegraphics[width=\linewidth,height=22mm,keepaspectratio]{images/#3.jpg}\par\textbf{#4}\end{minipage}\par}
