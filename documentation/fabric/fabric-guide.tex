@@ -1,0 +1,282 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{University Diplomas as Tokens}
+\rhead{Hyperledger Fabric Guide}
+\cfoot{\thepage}
+\setlength{\parskip}{5pt}
+\setlength{\parindent}{0pt}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,backgroundcolor=\color{gray!8},frame=single}
+\title{\Huge University Diplomas as Tokens\\[6pt]\Large Hyperledger Fabric Implementation Guide}
+\author{Track B2 -- Technical Documentation}
+\date{January 2027}
+\begin{document}
+\maketitle
+\begin{center}
+\begin{tabular}{p{0.25\linewidth}p{0.65\linewidth}}
+\toprule
+Org1MSP -- University & Creates diploma drafts, issues credentials, suspends, reinstates and revokes them.\\
+Org2MSP -- Ministry / employers & Reads and verifies credential records and history; cannot issue or change status.\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Implementation status:} Fabric prototype deployed and tested on the local Fabric test network. Hedera linkage and cross-ledger automation are documented as an integration boundary, not as completed functionality.
+\tableofcontents
+\newpage
+
+\section{Project Context and Scope}
+The B2 mini-project models university diplomas as unique digital credentials. A university creates a credential for a graduate, records a cryptographic digest of the diploma document, and issues the credential after validation. A ministry or employer can inspect the on-ledger record without receiving authority to alter it.
+
+The Fabric component is the authoritative registry for diploma metadata and lifecycle status in this prototype. It is not a document-storage system: the PDF remains off-chain, while a SHA-256 digest is stored on the ledger so that a later copy can be checked for integrity.
+
+\subsection{Functional Scope}
+\begin{itemize}[leftmargin=*]
+\item Create a diploma as a \texttt{DRAFT} record with an identifier, student identifier hash, degree, graduation year and document hash.
+\item Issue a draft diploma, changing its status to \texttt{ISSUED} and recording an issue timestamp.
+\item Read a diploma as an authorized organization and retrieve its transaction history.
+\item Change status through controlled transitions: suspend, reinstate or revoke.
+\item Verify that a supplied PDF has the same SHA-256 digest as the document hash stored in Fabric.
+\end{itemize}
+\subsection{Explicit Non-goals}
+Fabric does not store the PDF itself. The current prototype has no transferable-token function, production identity provider, institutional enrollment process, automatic Hedera NFT mint/burn, or HCS anchoring. These boundaries prevent planned integration from being mistaken for implemented functionality.
+
+\section{Architecture and Fabric Concepts}
+Hyperledger Fabric is a permissioned distributed ledger. Participants are known through membership identities issued under an organization’s Membership Service Provider (MSP). Applications submit proposals to peers; endorsing peers execute chaincode and sign the results. The ordering service sequences endorsed transactions into blocks, and peers validate and commit blocks to their ledgers.
+
+\begin{longtable}{p{0.25\linewidth}p{0.68\linewidth}}
+\toprule
+\textbf{Element} & \textbf{Role in this project}\\ \midrule
+Channel \texttt{mychannel} & Shared logical ledger for Org1 and Org2; the diploma chaincode is deployed here.\\
+Org1MSP & University; authorized to create, issue and change status.\\
+Org2MSP & Ministry/employer; authorized to read records and history.\\
+Chaincode \texttt{diploma} & JavaScript smart contract implementing validation, access control and lifecycle rules.\\
+Node.js Gateway client & Loads an organization identity, connects to a peer and invokes/evaluates transactions.\\
+World state & Current diploma JSON value, keyed by \texttt{credId}.\\
+Blockchain history & Append-only sequence of committed updates for a credential key.\\
+\bottomrule
+\end{longtable}
+
+\subsection{Transaction Flow}
+For a write, the application submits a transaction proposal through Fabric Gateway. Required endorsing peers execute chaincode and return signed results. The client submits the endorsed transaction to the ordering service. Peers validate it against endorsement and version rules before committing it. For a read, the client evaluates a query against a peer; the query does not create a new block or change world state.
+
+\section{Credential Data Model}
+Each diploma is represented by one JSON object stored under its \texttt{credId} key. The identifier must be unique within the channel’s chaincode namespace.
+\begin{longtable}{p{0.19\linewidth}p{0.14\linewidth}p{0.59\linewidth}}
+\toprule
+\textbf{Field} & \textbf{Type} & \textbf{Purpose / validation}\\ \midrule
+\texttt{credId} & string & Unique ledger key; 1--64 characters, letters, digits, dot, underscore and hyphen.\\
+\texttt{studentIdHash} & hex string & SHA-256-sized hash of a student identifier representation; stored lowercase.\\
+\texttt{degree} & string & Non-empty degree title, trimmed before storage.\\
+\texttt{year} & integer & Graduation year restricted to 1900--2200.\\
+\texttt{docHash} & hex string & 64-character SHA-256 digest of the diploma PDF.\\
+\texttt{status} & enum & \texttt{DRAFT}, \texttt{ISSUED}, \texttt{SUSPENDED} or \texttt{REVOKED}.\\
+\texttt{createdAt} & timestamp & Transaction timestamp when the draft was created.\\
+\texttt{issuedAt} & timestamp/null & Set when a draft is issued.\\
+\texttt{revokedAt} & timestamp/null & Set when the credential is revoked.\\
+\bottomrule
+\end{longtable}
+
+\subsection{Hashing and Privacy}
+A cryptographic digest is a compact commitment to the exact file bytes. When a verifier hashes a candidate PDF using SHA-256, an identical file should produce the same digest. Even a small modification changes the digest with overwhelming probability. The PDF remains off-chain.
+
+\textbf{Important:} a hash is not encryption. A predictable or low-entropy student identifier may be guessed and hashed by an attacker. A production design should use a carefully designed keyed or salted identifier derivation, protect the mapping, and avoid placing personal data directly on-chain.
+
+\subsection{Deterministic Serialization}
+Before writing a record, the contract recursively sorts object keys and serializes the result deterministically. This reduces differences caused solely by JSON property order. It does not prove that supplied data is correct; validation and institutional governance remain necessary.
+
+\section{Lifecycle and Business Rules}
+A new credential begins as \texttt{DRAFT}. The university issues it to make it active. An issued diploma can be suspended or revoked. A suspended diploma can be reinstated or revoked. A revoked diploma is terminal and cannot be changed.
+
+\begin{center}
+\begin{tikzpicture}[node distance=2.1cm, every node/.style={draw,rounded corners,align=center,minimum width=2.3cm,minimum height=0.8cm}, >=Latex]
+\node (d) {DRAFT};
+\node[right=of d] (i) {ISSUED};
+\node[below=of i] (s) {SUSPENDED};
+\node[right=of i, xshift=1.1cm] (r) {REVOKED};
+\draw[->] (d) -- node[above,draw=none]{issue} (i);
+\draw[->] (i) -- node[right,draw=none]{suspend} (s);
+\draw[->] (s) -- node[left,draw=none]{reinstate} (i);
+\draw[->] (i) -- node[above,draw=none]{revoke} (r);
+\draw[->] (s) -- node[below,draw=none]{revoke} (r);
+\draw[->] (d) to[bend left=22] node[above,draw=none]{cancel} (r);
+\end{tikzpicture}
+\end{center}
+
+\begin{longtable}{p{0.2\linewidth}p{0.2\linewidth}p{0.13\linewidth}p{0.39\linewidth}}
+\toprule
+Current & Requested & Allowed & Meaning\\ \midrule
+DRAFT & ISSUED & Yes & University issues the diploma.\\
+DRAFT & REVOKED & Yes & University cancels a draft before issue.\\
+ISSUED & SUSPENDED & Yes & Temporarily invalidates verification.\\
+ISSUED & REVOKED & Yes & Permanently revokes the credential.\\
+SUSPENDED & ISSUED & Yes & Reinstates a suspended diploma.\\
+SUSPENDED & REVOKED & Yes & Permanently revokes a suspended diploma.\\
+REVOKED & Any other & No & Revocation is terminal.\\
+\bottomrule
+\end{longtable}
+The application reports a diploma as valid only when its ledger status is \texttt{ISSUED}. If a PDF path is supplied, the application additionally calculates its SHA-256 digest and compares it with \texttt{docHash}. These are independent conditions: an issued record can fail document integrity if the supplied file has been altered.
+
+\section{Chaincode Implementation}
+The chaincode is written in JavaScript using \texttt{fabric-contract-api}. The entry point exports \texttt{DiplomaContract}; the main implementation is \texttt{fabric/diploma-chaincode/lib/diplomaContract.js}.
+
+\begin{longtable}{p{0.25\linewidth}p{0.13\linewidth}p{0.54\linewidth}}
+\toprule
+\textbf{Function} & \textbf{Type} & \textbf{Behaviour}\\ \midrule
+\texttt{CreateDraft} & Submit & Org1 only; validates ID, uniqueness, degree, year and both hashes; stores DRAFT.\\
+\texttt{IssueDiploma} & Submit & Org1 only; accepts DRAFT and changes status to ISSUED.\\
+\texttt{ReadDiploma} & Evaluate & Org1 and Org2; returns current diploma JSON.\\
+\texttt{UpdateDiplomaStatus} & Submit & Org1 only; validates requested state and transition; records revocation timestamp.\\
+\texttt{GetDiplomaHistory} & Evaluate & Org1 and Org2; returns transaction IDs, timestamps, delete flags and historical values.\\
+\bottomrule
+\end{longtable}
+
+\subsection{Access-Control Helpers}
+\texttt{requireUniversity()} checks \texttt{ctx.clientIdentity.getMSPID()} and accepts only \texttt{Org1MSP}. It is called by every write operation. \texttt{requireAuthorizedReader()} accepts \texttt{Org1MSP} and \texttt{Org2MSP} and is used by read and history operations. These checks are enforced by chaincode execution, not only by the CLI.
+
+\subsection{State Helpers and Validation}
+\texttt{diplomaExists()} checks whether a key has a non-empty state value. \texttt{getDiploma()} retrieves and parses a record, throwing an error when the key is absent. \texttt{saveDiploma()} deterministically serializes the record and writes it with \texttt{putState()}. The contract validates credential identifiers, degree titles, graduation years and SHA-256 hash formats, and rejects duplicate IDs and invalid state transitions.
+
+\section{Application and Repository Structure}
+\begin{longtable}{p{0.45\linewidth}p{0.45\linewidth}}
+\toprule
+\textbf{Path} & \textbf{Purpose}\\ \midrule
+\texttt{fabric/diploma-chaincode/index.js} & Chaincode entry point and contract export.\\
+\texttt{fabric/diploma-chaincode/lib/diplomaContract.js} & Business logic, validation, access control and ledger operations.\\
+\texttt{fabric/diploma-chaincode/test/} & Mocha unit tests.\\
+\texttt{fabric/application/src/config.js} & Organization, channel, chaincode, peer and certificate configuration.\\
+\texttt{fabric/application/src/connect.js} & Loads identity/TLS material and creates Gateway connection.\\
+\texttt{fabric/application/src/diplomaService.js} & Reusable create, issue, read, status, history, hash and verify functions.\\
+\texttt{fabric/application/src/cli.js} & Command-line interface and argument handling.\\
+\texttt{fabric/application/.env.example} & Local environment settings template; actual .env is not committed.\\
+\texttt{fabric-setup/} & Local Fabric samples and test network; excluded from project Git tracking.\\
+\bottomrule
+\end{longtable}
+
+The application supports \texttt{org1} and \texttt{org2}. The selected organization determines the MSP ID, peer endpoint, TLS server name, admin certificate and private-key directory. Test-network administrator identities are used for this educational prototype. They are convenient for demonstrations but unsuitable as a production identity model.
+
+\section{Environment, Deployment and Operation}
+The prototype was developed in Ubuntu under WSL2. The local Fabric test network and sample binaries are kept in \texttt{fabric-setup/}, separate from project-specific code.
+
+\begin{tabular}{ll}
+Ubuntu & 26.04.1 LTS, WSL2\\
+Git & 2.53.0\\
+Node.js / npm & v22.22.1 / 11.21.3\\
+Docker / Compose & 29.10.2 / v5.8.1\\
+Fabric & 3.1.5\\
+Channel / chaincode & \texttt{mychannel} / \texttt{diploma}
+\end{tabular}
+
+\subsection{Start the Network}
+Start Docker Desktop on the Windows host, open Ubuntu, then run:
+\begin{lstlisting}
+cd ~/university-diplomas/fabric-setup/fabric-samples/test-network
+./network.sh up createChannel -ca
+\end{lstlisting}
+
+\subsection{Deploy the Chaincode}
+From the test-network directory:
+\begin{lstlisting}
+./network.sh deployCC \
+  -ccn diploma \
+  -ccp ../../../fabric/diploma-chaincode \
+  -ccl javascript
+\end{lstlisting}
+The recorded deployment completed on \texttt{mychannel}. The committed definition reported version 1.0, sequence 1, with approvals from Org1MSP and Org2MSP.
+
+\subsection{Start the Application}
+\begin{lstlisting}
+cd ~/university-diplomas/fabric/application
+npm install
+cp .env.example .env
+npm start -- help
+\end{lstlisting}
+The \texttt{.env} file is local configuration and should remain excluded from Git. The default configuration uses org1, mychannel and the diploma chaincode. Use \texttt{--org org2} on supported commands to test the Ministry/employer identity.
+
+\subsection{CLI Examples}
+\begin{lstlisting}
+npm start -- create --id DIPLOMA-002 --student-hash <64-hex> \
+  --degree "Software Engineering" --year 2026 --file diploma.pdf
+npm start -- issue --id DIPLOMA-002
+npm start -- verify --id DIPLOMA-002 --file diploma.pdf
+npm start -- status --id DIPLOMA-002 --value SUSPENDED
+npm start -- status --id DIPLOMA-002 --value ISSUED
+npm start -- history --id DIPLOMA-002
+npm start -- hash --file diploma.pdf
+\end{lstlisting}
+The \texttt{verify} command without a file checks ledger status only. With \texttt{--file}, it also checks the PDF digest. File paths are resolved relative to the application’s current working directory.
+
+\section{Tests and Observed Evidence}
+The chaincode test suite was run with \texttt{npm test}; all eight tests passed:
+\begin{enumerate}
+\item University can create a diploma draft.
+\item Ministry cannot create a diploma.
+\item Duplicate diploma identifiers are rejected.
+\item University can issue a draft diploma.
+\item Ministry can read a diploma.
+\item Invalid status transitions are rejected.
+\item An issued diploma can be suspended and reinstated.
+\item A revoked diploma cannot be reinstated.
+\end{enumerate}
+
+\subsection{Live Network Observations}
+\begin{itemize}
+\item Org2 Gateway query returned a diploma record successfully.
+\item A direct Org2 attempt to revoke a diploma was rejected by chaincode with an access-denied message identifying Org2MSP.
+\item \texttt{DIPLOMA-REVOCATION-001} reached REVOKED and verification returned \texttt{valid=false}.
+\item Attempting to move the revoked diploma back to ISSUED failed; a subsequent read still showed REVOKED.
+\item \texttt{GetDiplomaHistory} returned DRAFT, ISSUED and REVOKED versions with transaction IDs and timestamps.
+\end{itemize}
+
+\subsection{PDF Integrity Experiment}
+\texttt{DIPLOMA-PDF-001} was created and issued using the original PDF digest. Verification with the original file returned \texttt{documentHashMatches=true} and \texttt{valid=true}. A modified copy was changed by appending bytes. Verification of the modified copy returned \texttt{documentHashMatches=false} and \texttt{valid=false}, while the ledger status remained ISSUED.
+
+\begin{center}
+\begin{tabular}{llll}
+\toprule
+Input file & Ledger status & Hash match & Overall valid\\ \midrule
+Original PDF & ISSUED & true & true\\
+Modified PDF & ISSUED & false & false\\
+\bottomrule
+\end{tabular}
+\end{center}
+This demonstrates that file integrity and lifecycle status are separate checks in the verifier.
+
+\section{Security Considerations and Limitations}
+\subsection{What is Enforced}
+Organization-level authorization is checked inside chaincode for every protected operation. Credential IDs, graduation year, degree title and SHA-256 hash formats are validated. Duplicate IDs are rejected. Lifecycle transitions are checked centrally and REVOKED is terminal. Document integrity is checked by hashing the supplied file and comparing it with the on-ledger digest.
+
+\subsection{Limitations Before Production}
+\begin{itemize}
+\item MSP checks authorize an organization, not a particular employee role. Production deployment should use certificate attributes, client identity attributes or a separate role-management policy.
+\item Test-network administrator credentials are used by the demo client. Real users should have individual certificates with least-privilege permissions and secure key custody.
+\item Hashing an identifier does not anonymize it reliably when the identifier has a small guessable space. Use a privacy-reviewed keyed derivation or another privacy-preserving identifier design.
+\item Input validation should be hardened further with explicit type checks for \texttt{credId}, \texttt{degree} and hash parameters.
+\item The test network is a development environment; its certificates, ordering setup and operational controls are not production hardened.
+\item Chaincode does not validate the authenticity of the PDF issuer or the truth of the degree. It records submitted metadata and checks byte-level integrity.
+\item Stopping the test network with \texttt{network.sh down} removes local ledger state. Source code remains, but test records must be recreated after a reset.
+\end{itemize}
+
+\section{Integration Boundary and Conclusion}
+The planned cross-ledger workflow is: after a Fabric transaction commits, publish a compact proof containing the Fabric transaction ID and SHA-256 digest of the relevant record to Hedera Consensus Service (HCS). A separate checker would retrieve the proof, recompute the digest from the Fabric record and compare the values. A revoked Fabric credential would also trigger a Hedera NFT burn or equivalent invalidation action, subject to the Hedera component’s policy.
+
+These are integration requirements, not completed features of the Fabric prototype described here. The completed Fabric contribution establishes the credential registry, organization-scoped write/read permissions, lifecycle rules, transaction history and PDF integrity check that future integration can build upon.
+
+\textbf{Conclusion.} The Fabric prototype demonstrates a controlled diploma registry with auditable lifecycle changes and verifiable document integrity. Its tests support the core B2 use case while identifying next steps for production-grade identity, privacy, operational resilience and Hedera integration.
+
+\end{document}
